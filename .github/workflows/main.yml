@@ -47,7 +47,6 @@ jobs:
               url=gdrive_url,
               output=folder,
               quiet=False,
-              remaining_ok=True,
           )
           if not downloaded:
               raise RuntimeError("gdown downloaded no files. Verify the link is a folder and shared publicly.")
