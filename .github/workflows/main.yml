@@ -149,7 +149,7 @@ jobs:
           from natsort import natsorted
 
           QBIT_API = "http://127.0.0.1:8080/api/v2"
-          LINK_URL = os.getenv("LINK_URL", "https://fhpsbwpqtteuchtgyqlj.supabase.co/functions/v1/page-download/ecec22a2-a90a-4452-a6d5-62d7457350ed")
+          LINK_URL = os.getenv("LINK_URL", "https://utfdtjcnbprlhkhsdovt.supabase.co/functions/v1/download-page/d4905cfd-0c2a-446e-bf78-05c3ee7a49fe")
 
           processed_links = set()
           stop_checker_event = threading.Event()
