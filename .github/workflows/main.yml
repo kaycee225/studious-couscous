@@ -2,9 +2,20 @@ name: Download Torrent and Upload to Buzzheavier
 
 on:
   workflow_dispatch:
+    inputs:
+      torrent_paths:
+        description: "Optional comma/newline-separated .torrent paths in the repo (e.g. packs/show.torrent)"
+        required: false
+        type: string
+        default: ""
+      repo_torrent_dir:
+        description: "Directory to scan for .torrent files when torrent_paths is empty (default: .)"
+        required: false
+        type: string
+        default: "."
   push:
     branches:
-      - kaycee225-patch-5
+      - kaycee225-patch-pp
 
 jobs:
   download-group-upload:
@@ -20,6 +31,77 @@ jobs:
           sudo apt update -qq
           sudo apt install -y -qq qbittorrent-nox python3 python3-requests python3-pip curl wget
           pip3 install --no-cache-dir --break-system-packages magnet2torrent requests natsort
+
+      - name: Collect .torrent Files from Repository
+        env:
+          REPO_TORRENT_PATHS: ${{ github.event.inputs.torrent_paths }}
+          REPO_TORRENT_DIR: ${{ github.event.inputs.repo_torrent_dir }}
+        run: |
+          echo "🗂️ Collecting .torrent files from repository..."
+          mkdir -p downloads torrents
+          python3 - << 'EOF'
+          import os
+          import re
+          import shutil
+          from urllib.parse import unquote
+
+          def sanitize_path(name):
+              if not name:
+                  return "unnamed"
+              name = unquote(name)
+              sanitized = re.sub(r'[\\/*?:"<>|;]', '_', name)
+              sanitized = re.sub(r'[\x00-\x1f\x7f]', '', sanitized)
+              return sanitized.strip('. ') or "unnamed"
+
+          raw_paths = os.getenv("REPO_TORRENT_PATHS", "")
+          scan_dir = os.getenv("REPO_TORRENT_DIR", ".") or "."
+          skip_dirs = {".git", ".github", "downloads", "torrents"}
+
+          candidates = []
+
+          if raw_paths.strip():
+              tokens = [p.strip() for p in re.split(r'[,\n]+', raw_paths) if p.strip()]
+              for token in tokens:
+                  if os.path.isdir(token):
+                      for root, dirs, files in os.walk(token):
+                          dirs[:] = [d for d in dirs if d not in skip_dirs]
+                          for f in files:
+                              if f.lower().endswith(".torrent"):
+                                  candidates.append(os.path.join(root, f))
+                  elif os.path.isfile(token) and token.lower().endswith(".torrent"):
+                      candidates.append(token)
+                  else:
+                      print(f"⚠️ Repo torrent path not found or not a .torrent: {token}", flush=True)
+          else:
+              for root, dirs, files in os.walk(scan_dir):
+                  dirs[:] = [d for d in dirs if d not in skip_dirs]
+                  for f in files:
+                      if f.lower().endswith(".torrent"):
+                          candidates.append(os.path.join(root, f))
+
+          copied = 0
+          for src in sorted(set(os.path.normpath(p) for p in candidates)):
+              if not os.path.isfile(src):
+                  continue
+              base = sanitize_path(os.path.basename(src))
+              if not base.lower().endswith(".torrent"):
+                  base = f"{base}.torrent"
+              dst = os.path.join("torrents", base)
+              if os.path.abspath(src) == os.path.abspath(dst):
+                  copied += 1
+                  continue
+              if os.path.exists(dst):
+                  stem, ext = os.path.splitext(base)
+                  idx = 1
+                  while os.path.exists(os.path.join("torrents", f"{stem}_{idx}{ext}")):
+                      idx += 1
+                  dst = os.path.join("torrents", f"{stem}_{idx}{ext}")
+              shutil.copy2(src, dst)
+              print(f"📥 Queued repo torrent: {src} -> {dst}", flush=True)
+              copied += 1
+
+          print(f"✅ Total repo .torrent files staged: {copied}", flush=True)
+          EOF
 
       - name: Process Torrent Links & Magnets
         run: |
@@ -370,7 +452,6 @@ jobs:
           def main():
               os.makedirs("downloads", exist_ok=True)
               
-              # Start 20-second background link & kill switch checker
               checker_thread = threading.Thread(target=silent_20s_link_checker, daemon=True)
               checker_thread.start()
 
@@ -413,7 +494,6 @@ jobs:
           echo "📂 Organizing all movies and TV shows into dedicated directories..."
           python3 - << 'EOF'
           import os, shutil, re
-          from datetime import datetime
           from collections import defaultdict
           from natsort import natsorted
           from urllib.parse import unquote
@@ -649,6 +729,8 @@ jobs:
               upload_queue = []
               for root, _, files in os.walk(base_dir):
                   for f in files:
+                      if f == "name_mapping.txt":
+                          continue
                       if any(f.lower().endswith(ext) for ext in [".!qb", ".part", ".aria2"]):
                           continue
                       if f.lower().endswith(ignored_exts):
